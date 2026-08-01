@@ -42,6 +42,10 @@ export class SupabaseService {
     this.logger.log('Supabase client initialized');
   }
 
+  get client(): SupabaseClient {
+    return this.supabase;
+  }
+
   async addTransaction(transaction: Transaction): Promise<Transaction> {
     try {
       this.logger.log(

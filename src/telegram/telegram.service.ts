@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-misused-promises */
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
@@ -149,6 +150,9 @@ export class TelegramService {
       case 'view_stats':
         await this.sendStatistics(chatId);
         break;
+      case 'view_dashboard':
+        await this.handleDashboardRequest(chatId);
+        break;
     }
   }
 
@@ -252,6 +256,9 @@ export class TelegramService {
               { text: '💸 Pengeluaran', callback_data: 'view_expenses' },
               { text: '💰 Pemasukan', callback_data: 'view_income' },
             ],
+            [
+              { text: '📊 Lihat di Dashboard', callback_data: 'view_dashboard' },
+            ],
           ],
         };
 
@@ -287,6 +294,9 @@ export class TelegramService {
           [
             { text: '💸 Pengeluaran', callback_data: 'view_expenses' },
             { text: '💰 Pemasukan', callback_data: 'view_income' },
+          ],
+          [
+            { text: '📊 Lihat di Dashboard', callback_data: 'view_dashboard' },
           ],
         ],
       };
@@ -551,5 +561,144 @@ export class TelegramService {
       this.logger.error(`Failed to get bot info: ${error.message}`);
       throw error;
     }
+  }
+
+  /**
+   * Handle dashboard request from button
+   */
+  private async handleDashboardRequest(chatId: string): Promise<void> {
+    try {
+      // Generate dashboard token via API call
+      const dashboardUrl = this.configService.get<string>('DASHBOARD_URL') || 'http://localhost:4200';
+
+      // Generate token directly using crypto
+      const { randomBytes } = await import('crypto');
+      const token = randomBytes(32).toString('hex');
+      const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+
+      // Store token in database
+      const { error } = await this.supabaseService.client
+        .from('dashboard_tokens')
+        .insert({
+          user_chat_id: chatId,
+          token,
+          expires_at: expiresAt,
+          used: false,
+        });
+
+      if (error) {
+        throw new Error(`Failed to generate dashboard token: ${error.message}`);
+      }
+
+      const dashboardLink = `${dashboardUrl}/auth?token=${token}`;
+
+      // Send message with URL button that opens dashboard directly in browser
+      const keyboard = {
+        inline_keyboard: [
+          [
+            { text: '🌐 Buka Dashboard', url: dashboardLink },
+          ],
+        ],
+      };
+
+      await this.sendMessage(
+        `📊 <b>Dashboard Montrack</b>\n\n` +
+        `Klik tombol di bawah untuk membuka dashboard:`,
+        chatId,
+        keyboard,
+      );
+
+      // Schedule token expiration notification after 5 minutes
+      this.scheduleTokenExpirationNotification(chatId, token);
+
+      this.logger.log(`Dashboard link generated for chat ${chatId}`);
+    } catch (error: any) {
+      this.logger.error(`Error generating dashboard link: ${error.message}`);
+      await this.sendMessage(
+        '❌ Maaf, terjadi kesalahan saat membuat link dashboard. Silakan coba lagi.',
+        chatId,
+      );
+    }
+  }
+
+  /**
+   * Schedule a notification after 5 minutes if the token was not used
+   */
+  private scheduleTokenExpirationNotification(
+    chatId: string,
+    token: string,
+  ): void {
+    const FIVE_MINUTES_MS = 5 * 60 * 1000;
+
+    setTimeout(async () => {
+      try {
+        // Check if the token is still unused (expired without being used)
+        const { data, error } = await this.supabaseService.client
+          .from('dashboard_tokens')
+          .select('used')
+          .eq('token', token)
+          .single();
+
+        if (error || !data || data.used) {
+          this.logger.log(
+            `Token for chat ${chatId} was already used or deleted, skipping expiration notification`,
+          );
+          return;
+        }
+
+        this.logger.log(
+          `Token expired for chat ${chatId}, sending expiration notification`,
+        );
+
+        // Send expiration notification
+        await this.sendMessage(
+          `⚠️ Link token dashboard Anda sudah kedaluwarsa.\n\n` +
+          `Jika ingin membuka dashboard lagi, silakan klik tombol "📊 Lihat di Dashboard" di bawah.`,
+          chatId,
+        );
+
+        // Re-send greeting message with all buttons
+        await this.sendGreetingMessage(chatId);
+      } catch (err: any) {
+        this.logger.error(
+          `Failed to send token expiration notification: ${err.message}`,
+        );
+      }
+    }, FIVE_MINUTES_MS);
+  }
+
+  /**
+   * Send greeting/help message with all action buttons
+   */
+  private async sendGreetingMessage(chatId: string): Promise<void> {
+    const helpMessage =
+      `👋 Halo! Saya bot pencatat keuangan Anda.\n\n` +
+      `<b>Untuk mencatat pengeluaran:</b>\n` +
+      `• "12k beli jajan"\n` +
+      `• "50000 makan siang"\n` +
+      `• "2.5jt bayar kos"\n\n` +
+      `<b>Untuk mencatat pemasukan:</b>\n` +
+      `• "5jt gaji masuk"\n` +
+      `• "gajian 5000000"\n` +
+      `• "1jt dari freelance"\n\n` +
+      `💡 Gunakan tombol di bawah untuk melihat laporan!`;
+
+    const keyboard = {
+      inline_keyboard: [
+        [
+          { text: '📊 Lihat Semua', callback_data: 'view_all' },
+          { text: '📈 Statistik', callback_data: 'view_stats' },
+        ],
+        [
+          { text: '💸 Pengeluaran', callback_data: 'view_expenses' },
+          { text: '💰 Pemasukan', callback_data: 'view_income' },
+        ],
+        [
+          { text: '📊 Lihat di Dashboard', callback_data: 'view_dashboard' },
+        ],
+      ],
+    };
+
+    await this.sendMessage(helpMessage, chatId, keyboard);
   }
 }

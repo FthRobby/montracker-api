@@ -10,7 +10,7 @@
     "npm": ">=10.0.0"
   },
   "scripts": {
-    "build": "node --max-old-space-size=1024 ./node_modules/.bin/nest build",
+    "build": "node --max-old-space-size=4096 ./node_modules/.bin/nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "node --max-old-space-size=512 dist/main",
     "start:dev": "node --max-old-space-size=512 dist/main.js",

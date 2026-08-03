@@ -2,12 +2,16 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { SupabaseService } from '../supabase/supabase.service';
 import { randomBytes } from 'crypto';
 
 @Injectable()
 export class DashboardService {
-  constructor(private readonly supabaseService: SupabaseService) { }
+  constructor(
+    private readonly supabaseService: SupabaseService,
+    private readonly jwtService: JwtService,
+  ) { }
 
   /**
    * Generate a one-time token for dashboard access
@@ -36,7 +40,7 @@ export class DashboardService {
     }
 
     // Return dashboard link (URL will be updated once Angular app is deployed)
-    const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:4200';
+    const dashboardUrl = process.env.DASHBOARD_URL;
     return `${dashboardUrl}/auth?token=${token}`;
   }
 
@@ -45,11 +49,7 @@ export class DashboardService {
    * @param token - Token to verify
    * @returns User chat ID if valid, throws error otherwise
    */
-  async verifyToken(token: string): Promise<{
-    userChatId: string;
-    sessionToken: string;
-  }> {
-    // Fetch token from database
+  async verifyToken(token: string): Promise<{ accessToken: string }> {
     const { data, error } = await this.supabaseService.client
       .from('dashboard_tokens')
       .select('*')
@@ -60,19 +60,16 @@ export class DashboardService {
       throw new UnauthorizedException('Token tidak valid');
     }
 
-    // Check if token is already used
     if (data.used) {
       throw new UnauthorizedException('Token sudah digunakan');
     }
 
-    // Check if token is expired
     const now = new Date();
     const expiresAt = new Date(data.expires_at);
     if (now > expiresAt) {
       throw new UnauthorizedException('Token sudah kedaluwarsa');
     }
 
-    // Mark token as used
     const { error: updateError } = await this.supabaseService.client
       .from('dashboard_tokens')
       .update({ used: true })
@@ -82,14 +79,13 @@ export class DashboardService {
       throw new Error(`Failed to mark token as used: ${updateError.message}`);
     }
 
-    // Generate session token (JWT will be implemented later)
-    // For now, return a simple session token
-    const sessionToken = randomBytes(32).toString('hex');
+    // JWT gantiin randomBytes session token — self-contained, gak disimpan ke DB
+    const accessToken = this.jwtService.sign(
+      { userChatId: data.user_chat_id },
+      { expiresIn: '7d' },
+    );
 
-    return {
-      userChatId: data.user_chat_id,
-      sessionToken,
-    };
+    return { accessToken };
   }
 
   /**

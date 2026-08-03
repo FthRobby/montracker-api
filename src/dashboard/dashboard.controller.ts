@@ -1,6 +1,11 @@
-/* eslint-disable @typescript-eslint/require-await */
-import { Controller, Post, Get, Body, Headers, UnauthorizedException } from '@nestjs/common';
+import { Controller, Post, Get, Body, UseGuards, Req, UnauthorizedException } from '@nestjs/common';
+import { Request } from 'express';
 import { DashboardService } from './dashboard.service';
+import { JwtAuthGuard } from './jwt-auth.guard';
+
+interface AuthenticatedRequest extends Request {
+  user: { userChatId: string };
+}
 
 @Controller('dashboard')
 export class DashboardController {
@@ -20,46 +25,21 @@ export class DashboardController {
   }
 
   /**
-   * Verify token and create session (called by Angular app)
-   */
-  @Post('auth/verify')
-  async verifyToken(@Body('token') token: string) {
-    if (!token) {
-      throw new UnauthorizedException('Token is required');
-    }
-
-    return await this.dashboardService.verifyToken(token);
-  }
-
-  /**
-   * Get user transactions (requires session token)
+   * Get user transactions (requires valid JWT)
    */
   @Get('transactions')
-  async getTransactions(@Headers('authorization') auth: string) {
-    // Extract session token from Bearer header
-    const sessionToken = auth?.replace('Bearer ', '');
-    if (!sessionToken) {
-      throw new UnauthorizedException('Session token is required');
-    }
-
-    // TODO: Validate session token and get user_chat_id
-    // For now, this is a placeholder - proper JWT validation will be added later
-    throw new UnauthorizedException('Session validation not yet implemented');
+  @UseGuards(JwtAuthGuard)
+  async getTransactions(@Req() req: AuthenticatedRequest) {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-return
+    return await this.dashboardService.getUserTransactions(req.user.userChatId);
   }
 
   /**
-   * Get user statistics (requires session token)
+   * Get user statistics (requires valid JWT)
    */
   @Get('stats')
-  async getStats(@Headers('authorization') auth: string) {
-    // Extract session token from Bearer header
-    const sessionToken = auth?.replace('Bearer ', '');
-    if (!sessionToken) {
-      throw new UnauthorizedException('Session token is required');
-    }
-
-    // TODO: Validate session token and get user_chat_id
-    // For now, this is a placeholder - proper JWT validation will be added later
-    throw new UnauthorizedException('Session validation not yet implemented');
+  @UseGuards(JwtAuthGuard)
+  async getStats(@Req() req: AuthenticatedRequest) {
+    return await this.dashboardService.getUserStats(req.user.userChatId);
   }
 }
